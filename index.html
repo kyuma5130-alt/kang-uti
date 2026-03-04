@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Kanguti</title>
+<style>
+  body {
+    font-family: 'Segoe UI', sans-serif;
+    margin: 0;
+    background: #f5f0e1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100vh;
+    color: #4d2c19;
+  }
+
+  h1 {
+    margin: 20px 0;
+    font-size: 2em;
+  }
+
+  select, button {
+    font-size: 16px;
+    margin: 10px;
+  }
+
+  .board-container {
+    position: relative;
+    width: 380px;
+    perspective: 1000px;
+    margin: 20px 0;
+    transition: transform 1s;
+  }
+
+  .board {
+    display: grid;
+    grid-template-columns: repeat(4, 80px);
+    gap: 10px;
+    transform-style: preserve-3d;
+  }
+
+  .hole {
+    width: 80px;
+    height: 80px;
+    background: radial-gradient(circle at 30% 30%, #d2a679, #8b5a2b);
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: bold;
+    font-size: 24px;
+    cursor: pointer;
+    border: 2px solid #654321;
+    box-shadow: inset -2px -2px 5px rgba(0,0,0,0.3);
+    transition: all 0.3s;
+  }
+
+  .hole:hover {
+    transform: translateY(-5px) scale(1.05);
+    box-shadow: inset -2px -2px 10px rgba(0,0,0,0.5);
+  }
+
+  .hole.disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .store {
+    width: 120px;
+    height: 60px;
+    background: #8b5a2b;
+    border-radius: 20px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    color: #fff;
+    font-size: 18px;
+    margin: 10px auto;
+    position: relative;
+    box-shadow: inset -2px -2px 5px rgba(0,0,0,0.3);
+  }
+
+  #info {
+    font-size: 18px;
+    margin-top: 15px;
+  }
+
+  .highlight {
+    box-shadow: 0 0 15px 3px #ffd700 inset;
+  }
+
+  /* Instructions modal */
+  #instructionsModal {
+    position: fixed;
+    top:0; left:0; right:0; bottom:0;
+    background: rgba(0,0,0,0.7);
+    display:flex; justify-content:center; align-items:center;
+    z-index: 1000;
+  }
+
+  #instructionsModalContent {
+    background: #f5f0e1;
+    padding: 20px;
+    border-radius: 10px;
+    max-width: 400px;
+    text-align: center;
+    color: #4d2c19;
+  }
+
+  #instructionsModalContent button {
+    font-size: 16px;
+    margin-top: 10px;
+    padding: 5px 15px;
+    cursor: pointer;
+  }
+
+  #instructionsModalContent label {
+    margin-top:10px;
+    display:block;
+    cursor:pointer;
+  }
+
+</style>
+</head>
+<body>
+
+<h1>Kanguti</h1>
+
+<div>
+  Play Mode: 
+  <select id="modeSelect">
+    <option value="hvh">Human vs Human</option>
+    <option value="hvc">Human vs Computer</option>
+  </select>
+  <button onclick="startGame()">Start Game</button>
+</div>
+
+<div class="store" id="storeTop">Captured: 0</div>
+<div class="board-container" id="boardContainer">
+  <div class="board" id="boardTop"></div>
+  <div class="board" id="boardBottom"></div>
+</div>
+<div class="store" id="storeBottom">Captured: 0</div>
+<div id="info"></div>
+
+<!-- Instructions Modal -->
+<div id="instructionsModal">
+  <div id="instructionsModalContent">
+    <h2>How to Play Kanguti</h2>
+    <p>
+      - Each player has 8 pits with 3 stones each.<br>
+      - Click a pit to sow stones clockwise.<br>
+      - If the last stone lands in an empty pit on your side, you capture opposite stones.<br>
+      - The game ends when one side is empty.<br>
+      - Player with most captured stones wins!
+    </p>
+    <button onclick="startGameFromModal()">Start Game</button>
+    <label>
+      <input type="checkbox" id="skipInstructions"> Don't show this again
+    </label>
+  </div>
+</div>
+
+<script>
+const PITS = 8;
+let board, captured, current, waiting, mode;
+
+const loop = ["A0","A1","A2","A3","A7","A6","A5","A4",
+              "B0","B1","B2","B3","B7","B6","B5","B4"];
+
+// ------------------ Game Functions ------------------
+function startGame(){
+  board = { A: Array(PITS).fill(3), B: Array(PITS).fill(3) };
+  captured = { A:0, B:0 };
+  current = "A";
+  waiting = false;
+  mode = document.getElementById("modeSelect").value;
+  rotateBoard();
+  render();
+}
+
+function render(){
+  const bottom = current;
+  const top = bottom==="A"?"B":"A";
+
+  const boardTop = document.getElementById("boardTop");
+  const boardBottom = document.getElementById("boardBottom");
+  boardTop.innerHTML = "";
+  boardBottom.innerHTML = "";
+
+  // Bottom (current player)
+  board[bottom].forEach((v,i)=>{
+    let d = document.createElement("div");
+    d.className = "hole" + (v===0?" disabled":" highlight");
+    d.innerText = v;
+    if(v>0) d.onclick = ()=>move(bottom,i);
+    boardBottom.appendChild(d);
+  });
+
+  // Top (opponent)
+  board[top].forEach((v,i)=>{
+    let d = document.createElement("div");
+    d.className = "hole" + (v===0?" disabled":"");
+    d.innerText = v;
+    if(mode==="hvh" && v>0) d.onclick = ()=>move(top,i);
+    boardTop.appendChild(d);
+  });
+
+  document.getElementById("storeBottom").innerText = "Captured: "+captured[bottom];
+  document.getElementById("storeTop").innerText = "Captured: "+captured[top];
+  document.getElementById("info").innerText = "Turn: Player "+current;
+}
+
+function move(player, pit){
+  if(waiting || player!==current || board[player][pit]===0) return;
+
+  let idx = loop.indexOf(player+pit);
+  let hand = board[player][pit];
+  board[player][pit]=0;
+
+  function animateSow(i){
+    if(i>=loop.length) i=0;
+
+    if(hand===0){
+      const [lp, li] = [loop[idx][0], parseInt(loop[idx][1])];
+      if(lp===current && board[lp][li]===1){
+        let opp = lp==="A"?"B":"A";
+        let oppIdx = 7-li;
+        if(board[opp][oppIdx]>0){
+          captured[current]+=board[opp][oppIdx]+1;
+          board[opp][oppIdx]=0;
+          board[lp][li]=0;
+        }
+      }
+      if(checkGameOver()) return;
+      return endTurn();
+    }
+
+    const [p,j] = [loop[i][0], parseInt(loop[i][1])];
+    board[p][j]++;
+    hand--;
+    render();
+    setTimeout(()=>animateSow(i+1), 300);
+  }
+
+  animateSow(idx+1);
+}
+
+function endTurn(){
+  waiting = true;
+  setTimeout(()=>{
+    current = current==="A"?"B":"A";
+    waiting = false;
+    rotateBoard();
+    render();
+    if(mode==="hvc" && current==="B") aiMove();
+  }, 600);
+}
+
+function aiMove(){
+  // Capture-aware AI
+  for(let i=0;i<board.B.length;i++){
+    if(board.B[i]===0) continue;
+    let idx = loop.indexOf("B"+i);
+    let stones = board.B[i];
+    let lastIdx = (idx + stones) % loop.length;
+    const [lp, li] = [loop[lastIdx][0], parseInt(loop[lastIdx][1])];
+    let opp = "A";
+    let oppIdx = 7-li;
+    if(lp==="B" && board[lp][li]===0 && board[opp][oppIdx]>0){
+      return move("B",i); // capture possible
+    }
+  }
+  const pit = board.B.findIndex(v=>v>0);
+  if(pit!==-1) move("B", pit);
+}
+
+function rotateBoard(){
+  const angle = current==="A"?0:180;
+  document.getElementById('boardContainer').style.transform = `rotate(${angle}deg)`;
+}
+
+function checkGameOver(){
+  const bottomEmpty = board.A.every(v=>v===0);
+  const topEmpty = board.B.every(v=>v===0);
+  if(bottomEmpty || topEmpty){
+    captured.A += board.A.reduce((a,b)=>a+b,0);
+    captured.B += board.B.reduce((a,b)=>a+b,0);
+    board.A.fill(0);
+    board.B.fill(0);
+    render();
+    const winner = captured.A > captured.B ? "Player A Wins!" :
+                   captured.B > captured.A ? "Player B Wins!" : "It's a tie!";
+    document.getElementById("info").innerText = winner;
+    return true;
+  }
+  return false;
+}
+
+// ------------------ Instructions Modal Functions ------------------
+function startGameFromModal(){
+  const skip = document.getElementById("skipInstructions").checked;
+  if(skip) localStorage.setItem("skipKangutiInstructions","true");
+  document.getElementById("instructionsModal").style.display = "none";
+  startGame();
+}
+
+// Check if user wants to skip instructions
+window.onload = () => {
+  const skip = localStorage.getItem("skipKangutiInstructions");
+  if(skip==="true"){
+    document.getElementById("instructionsModal").style.display = "none";
+    startGame();
+  }
+};
+</script>
+
+</body>
+</html>
